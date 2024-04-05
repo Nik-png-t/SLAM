@@ -10,5 +10,33 @@
         "/home/nikita/catkin_ws/devel_isolated/mavros_msgs/lib/python3/dist-packages",
         "/home/nikita/catkin_ws/devel/lib/python3/dist-packages",
         "/opt/ros/noetic/lib/python3/dist-packages"
-    ]
+    ],
+    "files.associations": {
+        "random": "cpp",
+        "cmath": "cpp",
+        "complex": "cpp",
+        "vector": "cpp",
+        "new": "cpp",
+        "*.ipp": "cpp",
+        "array": "cpp",
+        "bitset": "cpp",
+        "string_view": "cpp",
+        "hash_map": "cpp",
+        "hash_set": "cpp",
+        "initializer_list": "cpp",
+        "utility": "cpp",
+        "map": "cpp",
+        "deque": "cpp",
+        "string": "cpp",
+        "list": "cpp",
+        "unordered_map": "cpp",
+        "unordered_set": "cpp",
+        "*.tcc": "cpp",
+        "fstream": "cpp",
+        "chrono": "cpp",
+        "tuple": "cpp",
+        "variant": "cpp",
+        "system_error": "cpp"
+    },
+    "C_Cpp_Runner.cppStandard": "c++20"
 }

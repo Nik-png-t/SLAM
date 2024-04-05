@@ -1,4 +1,4 @@
 .vscode/
 build/
 
-!build/slam_node
+!build/slam_node*
