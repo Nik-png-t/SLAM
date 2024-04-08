@@ -24,7 +24,7 @@ using namespace pcl;
 namespace slam{
     struct Point{
         Point(){x = 0;y = 0;z = 0;};
-        Point(double x, double y, double z) : x(x), y(y), z(z){};
+        Point(int x, int y, int z) : x(x), y(y), z(z){};
         friend bool operator==(const Point& p, const Point& p2){
             return (p2.x == p.x && p2.y == p.y && p2.z == p.z);
         }
@@ -42,7 +42,7 @@ namespace slam{
         return *this;
     }
         bool operator!=(const Point& p) const {return !(*this == p);}
-        double& operator[](int i) {
+        int& operator[](int i) {
             if (i == 0) {return x;}
             else if (i == 1) {return y;}
             else{return z;} 
@@ -63,15 +63,15 @@ namespace slam{
                     (*this)[i]= b[i] - a[i];
                 return *this;
             }
-        double operator*(Point obj){
-            double res=0;
+        int operator*(Point obj){
+            int res=0;
             for(int i=0; i < 3; i++) res+=(*this)[i]*obj[i];
             return res;}
 
         double length(){
             return sqrt(pow(x,2) + pow(y,2)+pow(z,2));
         }
-        double x, y, z;
+        int x, y, z;
     };
 
 
@@ -120,7 +120,8 @@ namespace slam{
         template <class T>
         vector<vector<vector<T>>> create_map(const Point size);
         void save_map(string filename, vector<vector<vector<int>>> map);
-        void upload_map(string filename, vector<vector<vector<int>>> map, const Point & size);
+        void upload_map(string filename, vector<vector<vector<int>>>& map, const Point & size);
+        void show_map(vector<vector<vector<int>>> map);
     };
 
 
@@ -132,7 +133,7 @@ namespace slam{
             Publisher                           vizualisation_pub;
             vector<Particle>                    particle_weights;
             vector<vector<vector<int>>>         saved_map;
-            vector<int>                         part_of_saved_map, part_of_global_map;
+            vector<int>                         part_of_saved_map, part_of_global_map, particle_pose;
             BuilderMap                          builder_map;
             double                              normalization_of_weight(int index);
             void                                normalization_of_weights();
@@ -141,6 +142,7 @@ namespace slam{
 
         public:
             SLAM(NodeHandle &node_handle);
+            void                        show_particle();
             void                        initialization_weights();
             void                        add_few_particles(const int number_of_particles);
             void                        resampling_wheel();

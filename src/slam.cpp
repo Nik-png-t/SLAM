@@ -1,4 +1,5 @@
 #include "slam.hpp"
+#include <matplotlibcpp.h>
 
 using namespace slam;
 
@@ -14,14 +15,14 @@ const bool   BuilderMap::is_point = false;
 const bool   BuilderMap::is_save_map = false;
 const bool   BuilderMap::is_upload_map = false;
 const double BuilderMap::fov = 1.3962634;
-const Point  BuilderMap::map_size(1000, 1000, 1000);
+const Point  BuilderMap::map_size(100, 100, 20);
 const Point  BuilderMap::local_map_size(BuilderMap::local_voxel_size*2*BuilderMap::range_max, \
     BuilderMap::local_voxel_size*2*BuilderMap::range_max, BuilderMap::local_voxel_size*2*BuilderMap::range_max);
 
 const int SLAM::range_max = 2;
 const int SLAM::initial_number_of_particles = 1000;
 const int SLAM::add_number_of_particles = 100;
-const Point SLAM::saved_map_size(100, 100, 100);
+const Point SLAM::saved_map_size(100, 100, 20);
 
 
 SLAM::SLAM(ros::NodeHandle &node_handle) : BuilderMap(node_handle){
@@ -29,13 +30,16 @@ SLAM::SLAM(ros::NodeHandle &node_handle) : BuilderMap(node_handle){
     n = node_handle;
     saved_map = create_map<int>(saved_map_size);
     
-    //upload_map("map", saved_map, saved_map_size);
-    saved_map = {{{0, 0, 0, 0, 0, 0, 0, 0, 0},
-                  {1, 0, 0, 0, 0, 0, 1, 0, 0},
-                  {1, 1, 1, 0, 0, 0, 1, 1, 1}}};
-    global_map = {{{0, 0, 0},
-                  {1, 0, 0},
-                  {1, 1, 1}}};
+    upload_map("map", saved_map, saved_map_size);
+    //saved_map = {{{0, 0, 0, 0, 0, 0, 0, 0, 0},
+    //              {1, 0, 0, 0, 0, 0, 1, 0, 0},
+    //              {1, 1, 1, 0, 0, 0, 1, 1, 1},
+    //              {1, 1, 1, 0, 0, 0, 1, 1, 1},
+    //              {1, 0, 0, 0, 0, 0, 0, 0, 1},
+    //              {0, 0, 0, 0, 0, 0, 0, 0, 0}}};
+    //global_map = {{{0, 0, 0, 0},
+    //               {1, 0, 0, 0},
+    //               {1, 1, 1, 1}}};
     
 
     add_few_particles(initial_number_of_particles);
@@ -48,14 +52,26 @@ void SLAM::rosInit(){
 
 void SLAM::update(){
     //cout << calculate_correlation_coefficient(particle_map, part_of_global_map) << endl;
-    //send_probability_map();
-    add_few_particles(add_number_of_particles);
-    recalculation_of_weights();
-    normalization_of_weights();
-    resampling_wheel();
-    normalization_of_weights();
+    send_probability_map();
+    //add_few_particles(add_number_of_particles/10);
+    //recalculation_of_weights();
+    //normalization_of_weights();
+    //resampling_wheel();
+    //normalization_of_weights();
+    //show_particle();
+    //matplotlibcpp::show();
     
     cout << "updated" << endl;
+}
+
+void SLAM::show_particle(){
+    vector<int> x, y;
+    for (int i = 0; i < particle_weights.size(); i++){
+        x.push_back(particle_weights[i].position.x);
+        y.push_back(particle_weights[i].position.y);
+        matplotlibcpp::plot(x, y, "o");
+        x.clear();y.clear();
+    }
 }
 
 void SLAM::get_part_of_map(const geometry_msgs::PoseStamped& position_in_global_map, const Point& position_in_saved_map, vector<int>& result_global_map, vector<int>& result_saved_map){
@@ -63,18 +79,18 @@ void SLAM::get_part_of_map(const geometry_msgs::PoseStamped& position_in_global_
     result_global_map.clear();
     result_saved_map.clear();
     Point shift, shifted;
-    shift.x = position_in_global_map.pose.position.x - position_in_saved_map.x;
-    shift.y = position_in_global_map.pose.position.y - position_in_saved_map.y;
-    shift.z = position_in_global_map.pose.position.z - position_in_saved_map.z;
+    shift.x = position_in_global_map.pose.position.x - position_in_saved_map.x + saved_map_size.x/2;
+    shift.y = position_in_global_map.pose.position.y - position_in_saved_map.y + saved_map_size.y/2;
+    shift.z = position_in_global_map.pose.position.z - position_in_saved_map.z + saved_map_size.z/2;
     // тут нужно указать максимальное значение цикла //
     for (int i = 0; i < map_size.z; i++){
         for (int j = 0; j < map_size.y; j++){
             for (int k = 0; k < map_size.x; k++){
                 //saved_map + shift == global_map
-                shifted.x = k-shift.x;
-                shifted.y = j-shift.y;
-                shifted.z = i-shift.z;
-                if (shifted.z < map_size.z && shifted.z >= 0 && shifted.y < map_size.y && shifted.y >= 0 && shifted.x < map_size.x && shifted.x >= 0 && global_map[i][j][k] != -1 && saved_map[shifted.z][shifted.y][shifted.x] != -1){
+                shifted.x = int(k-shift.x);
+                shifted.y = int(j-shift.y);
+                shifted.z = int(i-shift.z);
+                if (shifted.z < saved_map_size.z && shifted.z >= 0 && shifted.y < saved_map_size.y && shifted.y >= 0 && shifted.x < saved_map_size.x && shifted.x >= 0 && global_map[i][j][k] != -1 && saved_map[shifted.z][shifted.y][shifted.x] != -1){
                     result_global_map.push_back(global_map[i][j][k]);
                     result_saved_map.push_back(saved_map[shifted.z][shifted.y][shifted.x]);
                 }
@@ -118,12 +134,24 @@ void SLAM::add_few_particles(const int number_of_particles){
     //}
 
     for (int i = 0; i < number_of_particles; i++){
-        p.x = rand()%int(map_size.x);
-        p.y = rand()%int(map_size.y);
-        p.z = rand()%int(map_size.z);
+        p.x = rand()%int(saved_map_size.x);
+        p.y = rand()%int(saved_map_size.y);
+        p.z = rand()%int(saved_map_size.z);
+        //cout << p.x << " " << p.y << endl;
         get_part_of_map(local_pos, p, part_of_global_map, part_of_saved_map);
-        if (calculate_correlation_coefficient(part_of_global_map, part_of_saved_map) > 0){
-            particle_weights.push_back(Particle(p, 0));
+        //for (int j = 0; j < part_of_global_map.size(); j++){
+        //    cout << part_of_global_map[j] << " ";
+        //}
+        //cout << endl;
+        //for (int j = 0; j < part_of_saved_map.size(); j++){
+        //    cout << part_of_saved_map[j] << " ";
+        //}
+        //cout << endl;
+        double c = calculate_correlation_coefficient(part_of_global_map, part_of_saved_map);
+        int pose = p.x + p.y*saved_map_size.x + p.z*saved_map_size.y*saved_map_size.x;
+        if (c > 0 && find(particle_pose.begin(), particle_pose.end(), (pose)) == particle_pose.end()){
+            particle_weights.push_back(Particle(p, pow(c, 2)));
+            particle_pose.push_back(pose);
         }
     }
 }
@@ -153,7 +181,7 @@ double SLAM::normalization_of_weight(int index){
 void SLAM::resampling_wheel(){
     if (!particle_weights.size())return;
     vector<Particle> new_particle_list;
-    vector<int>      index_particle_list;
+    vector<int>      new_pose_particle;
     int length = particle_weights.size();
     int index = (int)rand()%length;
     double beta = 0;
@@ -170,12 +198,14 @@ void SLAM::resampling_wheel(){
             beta -= particle_weights[index].weight;
             index = (index + 1)%length;
         }
-        if (find(index_particle_list.begin(), index_particle_list.end(), index) == index_particle_list.end()){
-            index_particle_list.push_back(index);
+        int pose = particle_weights[index].position.x + particle_weights[index].position.y*saved_map_size.x + particle_weights[index].position.z*saved_map_size.y*saved_map_size.x;
+        if (find(new_pose_particle.begin(), new_pose_particle.end(), pose) == new_pose_particle.end()){
+            new_pose_particle.push_back(pose);
             new_particle_list.push_back(particle_weights[index]);
         }
     }
     particle_weights = new_particle_list;
+    particle_pose = new_pose_particle;
 }
 
 
@@ -424,13 +454,24 @@ void BuilderMap::upload_map(string filename, vector<vector<vector<int>>> map, co
     for (int i = 0; i < size.z; i++) {
         for (int j = 0; j < size.y; j++) {
             for (int k = 0; k < size.x; k++) {
-                file >> map[i+shift.z][j+shift.y][k+shift.x];
-                map[i+shift.z][j+shift.y][k+shift.x] = (map[i+shift.z][j+shift.y][k+shift.x] == 2 ? -1: map[i+shift.z][j+shift.y][k+shift.x]);
+                file >> map[i][j][k];
+                map[i][j][k] = (map[i][j][k] == 2 ? -1: map[i][j][k]);
             }
         }
     }
     file.close();
     cout << "Uploading map is complete" << endl;
+}
+
+void show_map(vector<vector<vector<int>>> map){
+    for (int i = 0; i < map.size(); i++){
+        for (int j = 0; j < map[0].size(); j++){
+            for (int k = 0; k < map[0][0].size(); k++){
+                cout << map[i][j][k] << " ";
+            }
+        cout << endl;
+        }
+    }
 }
 
 template <class T>
