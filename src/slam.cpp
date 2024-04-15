@@ -5,24 +5,26 @@ using namespace slam;
 
 
 //user parameter
-const int    BuilderMap::local_voxel_size = 4;
-const int    BuilderMap::global_voxel_size = 1;
-const int    BuilderMap::need_point_in_cube = 1;
+const int    BuilderMap::local_voxel_size = 2;
+const int    BuilderMap::global_voxel_size = 2;
+const int    BuilderMap::need_point_in_cube = 20;
 const int    BuilderMap::width = 640;
 const int    BuilderMap::height = 480;
 const int    BuilderMap::range_max = 12;
 const bool   BuilderMap::is_point = false;
 const bool   BuilderMap::is_save_map = false;
+const bool   BuilderMap::is_dynamic_map = true;
 const bool   BuilderMap::is_upload_map = false;
 const double BuilderMap::fov = 1.3962634;
-const Point  BuilderMap::map_size(100, 100, 20);
+const Point  BuilderMap::map_size(100, 100, 40);
 const Point  BuilderMap::local_map_size(BuilderMap::local_voxel_size*2*BuilderMap::range_max, \
     BuilderMap::local_voxel_size*2*BuilderMap::range_max, BuilderMap::local_voxel_size*2*BuilderMap::range_max);
 
-const int SLAM::range_max = 2;
-const int SLAM::initial_number_of_particles = 1000;
-const int SLAM::add_number_of_particles = 100;
-const Point SLAM::saved_map_size(100, 100, 20);
+const int       SLAM::range_max = 2;
+const int       SLAM::initial_number_of_particles = 1000;
+const int       SLAM::add_number_of_particles = 100;
+const Point     SLAM::size_part_of_map(10, 10, 10);
+const Point     SLAM::saved_map_size(100, 100, 20);
 
 
 SLAM::SLAM(ros::NodeHandle &node_handle) : BuilderMap(node_handle){
@@ -30,7 +32,32 @@ SLAM::SLAM(ros::NodeHandle &node_handle) : BuilderMap(node_handle){
     n = node_handle;
     saved_map = create_map<int>(saved_map_size);
     
-    upload_map("map", saved_map, saved_map_size);
+    upload_map("map1", saved_map, saved_map_size);
+
+    for (int i = 0; i < saved_map.size(); i++){
+        for (int j = 0; j < saved_map[0].size(); j++){
+            for (int k = 0; k < saved_map[0][0].size(); k++){
+                if (!saved_map[i][j][k]){
+                    free_pose_for_particle.push_back(Point(k, j, i));
+                }
+            }
+        }
+    }
+
+    marker.action = visualization_msgs::Marker::ADD;
+    marker.header.frame_id = "map";
+    marker.pose.orientation.w = 0;
+    marker.pose.orientation.x = 0;
+    marker.pose.orientation.y = 0;
+    marker.pose.orientation.z = 0;
+    marker.color.a = 1.0f;
+    marker.color.b = 1.0;
+    marker.color.r = 1.0;
+    marker.color.g = 1.0;
+    
+    marker.type = visualization_msgs::Marker::CUBE;
+    //marker.lifetime = ros::Duration(1);
+    
     //saved_map = {{{0, 0, 0, 0, 0, 0, 0, 0, 0},
     //              {1, 0, 0, 0, 0, 0, 1, 0, 0},
     //              {1, 1, 1, 0, 0, 0, 1, 1, 1},
@@ -46,56 +73,77 @@ SLAM::SLAM(ros::NodeHandle &node_handle) : BuilderMap(node_handle){
     initialization_weights();
 }
 
-void SLAM::rosInit(){
-    vizualisation_pub = n.advertise<visualization_msgs::Marker>("/visualization_marker", 10);
-}
 
 void SLAM::update(){
-    //cout << calculate_correlation_coefficient(particle_map, part_of_global_map) << endl;
     send_probability_map();
-    //add_few_particles(add_number_of_particles/10);
-    //recalculation_of_weights();
-    //normalization_of_weights();
-    //resampling_wheel();
-    //normalization_of_weights();
-    //show_particle();
-    //matplotlibcpp::show();
-    
+    add_few_particles(add_number_of_particles);
+    recalculation_of_weights();
+    normalization_of_weights();
+    resampling_wheel();
+    normalization_of_weights();
+    show_particle();
     cout << "updated" << endl;
 }
 
 void SLAM::show_particle(){
-    vector<int> x, y;
-    for (int i = 0; i < particle_weights.size(); i++){
-        x.push_back(particle_weights[i].position.x);
-        y.push_back(particle_weights[i].position.y);
-        matplotlibcpp::plot(x, y, "o");
-        x.clear();y.clear();
+    static int max_index = 0;
+    geometry_msgs::Point msg;
+    if (max_index < particle_weights.size()){
+        max_index = particle_weights.size();
     }
+    for (int i = 0; i < max_index; i++){
+        marker.id = i;
+        marker.pose.position.x = -100;
+        marker.pose.position.y = -100;
+        marker.pose.position.z = -100;
+    }
+    for (int i = 0; i < particle_weights.size(); i++){
+        marker.id = i;
+        if (particle_weights[i].weight > 0.0001){
+            marker.scale.x = particle_weights[i].weight + 0.1;
+            marker.scale.y = particle_weights[i].weight + 0.1;
+            marker.scale.z = particle_weights[i].weight + 0.1;
+            marker.pose.position.x = (particle_weights[i].position.x - saved_map_size.x/2 + 0.5)/global_voxel_size;
+            marker.pose.position.y = (particle_weights[i].position.y - saved_map_size.y/2 + 0.5)/global_voxel_size;
+            marker.pose.position.z = (particle_weights[i].position.z - saved_map_size.z/2 + 0.5)/global_voxel_size;
+            marker_pub.publish(marker);
+        }
+    }
+    
 }
 
 void SLAM::get_part_of_map(const geometry_msgs::PoseStamped& position_in_global_map, const Point& position_in_saved_map, vector<int>& result_global_map, vector<int>& result_saved_map){
     // range max 3 клетки
+    //saved_map + shift == global_map
     result_global_map.clear();
     result_saved_map.clear();
-    Point shift, shifted;
-    shift.x = position_in_global_map.pose.position.x - position_in_saved_map.x + saved_map_size.x/2;
-    shift.y = position_in_global_map.pose.position.y - position_in_saved_map.y + saved_map_size.y/2;
-    shift.z = position_in_global_map.pose.position.z - position_in_saved_map.z + saved_map_size.z/2;
-    // тут нужно указать максимальное значение цикла //
-    for (int i = 0; i < map_size.z; i++){
-        for (int j = 0; j < map_size.y; j++){
-            for (int k = 0; k < map_size.x; k++){
-                //saved_map + shift == global_map
-                shifted.x = int(k-shift.x);
-                shifted.y = int(j-shift.y);
-                shifted.z = int(i-shift.z);
-                if (shifted.z < saved_map_size.z && shifted.z >= 0 && shifted.y < saved_map_size.y && shifted.y >= 0 && shifted.x < saved_map_size.x && shifted.x >= 0 && global_map[i][j][k] != -1 && saved_map[shifted.z][shifted.y][shifted.x] != -1){
-                    result_global_map.push_back(global_map[i][j][k]);
+    Point shift, shifted, p;
+    shift.x = saved_map_size.x/2 + position_in_saved_map.x - (position_in_global_map.pose.position.x + map_size.x/2);
+    shift.y = saved_map_size.y/2 + position_in_saved_map.y - (position_in_global_map.pose.position.y + map_size.y/2);
+    shift.z = saved_map_size.z/2 + position_in_saved_map.z - (position_in_global_map.pose.position.z + map_size.z/2);
+
+    shifted.z = int(shift.z - size_part_of_map.z/2);
+    p.z = position_in_global_map.pose.position.z + map_size.z/2 - size_part_of_map.z/2;
+    for (int i = 0; i < size_part_of_map.z; i++){
+        shifted.y = int(shift.y - size_part_of_map.y/2);
+        p.y = position_in_global_map.pose.position.y + map_size.y/2 - size_part_of_map.y/2;
+        
+        for (int j = 0; j < size_part_of_map.y; j++){
+            shifted.x = int(shift.x - size_part_of_map.x/2);
+            p.x = position_in_global_map.pose.position.x + map_size.x/2 - size_part_of_map.x/2;
+            
+            for (int k = 0; k < size_part_of_map.x; k++){
+                
+                if (shifted.in_size(Point(0, 0, 0), saved_map_size) && p.in_size(Point(0, 0, 0), saved_map_size) && \
+                        global_map[p.z][p.y][p.x] != -1 && saved_map[shifted.z][shifted.y][shifted.x] != -1){
+                    result_global_map.push_back(global_map[p.z][p.y][p.x]);
                     result_saved_map.push_back(saved_map[shifted.z][shifted.y][shifted.x]);
                 }
+                shifted.x++;p.x++;
             }
+            shifted.y++;p.y++;
         }
+        shifted.z++;p.z++;
     }
 }
 
@@ -129,29 +177,23 @@ void SLAM::initialization_weights(){
 void SLAM::add_few_particles(const int number_of_particles){
     Point p;
 
-    //if (initial_number_of_particles > map_size.x*map_size.y*map_size.z){
-    //    initial_number_of_particles = map_size.x*map_size.y*map_size.z*0.5;
+    //if (number_of_particles > map_size.x*map_size.y*map_size.z){
+    //    number_of_particles = map_size.x*map_size.y*map_size.z*0.5;
     //}
 
     for (int i = 0; i < number_of_particles; i++){
-        p.x = rand()%int(saved_map_size.x);
-        p.y = rand()%int(saved_map_size.y);
-        p.z = rand()%int(saved_map_size.z);
-        //cout << p.x << " " << p.y << endl;
+        int a = rand()%free_pose_for_particle.size();
+        p.x = free_pose_for_particle[a].x;
+        p.y = free_pose_for_particle[a].y;
+        p.z = free_pose_for_particle[a].z;
+
+        if (find(particle_pose.begin(), particle_pose.end(), p) != particle_pose.end())continue;
+
         get_part_of_map(local_pos, p, part_of_global_map, part_of_saved_map);
-        //for (int j = 0; j < part_of_global_map.size(); j++){
-        //    cout << part_of_global_map[j] << " ";
-        //}
-        //cout << endl;
-        //for (int j = 0; j < part_of_saved_map.size(); j++){
-        //    cout << part_of_saved_map[j] << " ";
-        //}
-        //cout << endl;
         double c = calculate_correlation_coefficient(part_of_global_map, part_of_saved_map);
-        int pose = p.x + p.y*saved_map_size.x + p.z*saved_map_size.y*saved_map_size.x;
-        if (c > 0 && find(particle_pose.begin(), particle_pose.end(), (pose)) == particle_pose.end()){
-            particle_weights.push_back(Particle(p, pow(c, 2)));
-            particle_pose.push_back(pose);
+        if (c > 0 && c == c){
+            particle_weights.push_back(Particle(p, abs(c)));
+            particle_pose.push_back(p);
         }
     }
 }
@@ -160,28 +202,29 @@ void SLAM::recalculation_of_weights(){
     for (int i = 0; i < particle_weights.size(); i++){
         
         get_part_of_map(local_pos, particle_weights[i].position, part_of_global_map, part_of_saved_map);
-        particle_weights[i].weight *= calculate_correlation_coefficient(part_of_global_map, part_of_saved_map);
+        double c = calculate_correlation_coefficient(part_of_global_map, part_of_saved_map);
+        if (c==c){
+            particle_weights[i].weight *= c;
+        }
+        else {particle_weights[i].weight = 0.000001;}
     }
 }
 
 void SLAM::normalization_of_weights(){
-    for (int i = 0; i < particle_weights.size(); i++){
-        particle_weights[i].weight = normalization_of_weight(i);
-    }
-}
-
-double SLAM::normalization_of_weight(int index){
     double sum = 0;
     for (int i = 0; i < particle_weights.size(); i++){
         sum += particle_weights[i].weight;
     }
-    return particle_weights[index].weight/sum;
+    for (int i = 0; i < particle_weights.size(); i++){
+        particle_weights[i].weight = particle_weights[i].weight/sum;
+    }
 }
+
 
 void SLAM::resampling_wheel(){
     if (!particle_weights.size())return;
     vector<Particle> new_particle_list;
-    vector<int>      new_pose_particle;
+    vector<Point>      new_pose_particle;
     int length = particle_weights.size();
     int index = (int)rand()%length;
     double beta = 0;
@@ -198,9 +241,8 @@ void SLAM::resampling_wheel(){
             beta -= particle_weights[index].weight;
             index = (index + 1)%length;
         }
-        int pose = particle_weights[index].position.x + particle_weights[index].position.y*saved_map_size.x + particle_weights[index].position.z*saved_map_size.y*saved_map_size.x;
-        if (find(new_pose_particle.begin(), new_pose_particle.end(), pose) == new_pose_particle.end()){
-            new_pose_particle.push_back(pose);
+        if (find(new_pose_particle.begin(), new_pose_particle.end(), particle_weights[index].position) == new_pose_particle.end()){
+            new_pose_particle.push_back(particle_weights[index].position);
             new_particle_list.push_back(particle_weights[index]);
         }
     }
@@ -225,11 +267,18 @@ BuilderMap::BuilderMap(ros::NodeHandle node): n(node){
     global_map = create_map<int>(map_size);
 
     if (is_upload_map){
-        upload_map("map", global_map, map_size);
+        upload_map("map1", global_map, map_size);
         for (int i = 0; i < map_size.z; i++){
             for (int j = 0; j < map_size.y; j++){
                 for (int k = 0; k < map_size.x; k++){
-                    global_median_map[i][j][k] = global_map[i][j][k];
+                    if (global_map[i][j][k]==1){
+                        geometry_msgs::Point temp;
+                        temp.y = (j - map_size.y/2)*(1.0/global_voxel_size);
+                        temp.x = (k - map_size.x/2)*(1.0/global_voxel_size);
+                        temp.z = (i - map_size.z/2)*(1.0/global_voxel_size);
+                        marker_msgs.points.push_back(temp);
+                        global_median_map[i][j][k] = global_map[i][j][k]*100;
+                    }
                 }
             }
         }
@@ -239,6 +288,7 @@ BuilderMap::BuilderMap(ros::NodeHandle node): n(node){
             for (int j = 0; j < map_size.y; j++){
                 for (int k = 0; k < map_size.x; k++){
                     global_map[i][j][k] = -1;
+                    global_median_map[i][j][k] = 50;
                 }
             }
         }
@@ -260,19 +310,13 @@ BuilderMap::BuilderMap(ros::NodeHandle node): n(node){
     marker_msgs.scale.y = 1.0/global_voxel_size;
     marker_msgs.scale.z = 1.0/global_voxel_size;
 
-    for (int i = 0; i < map_size.z; i++){
-        for (int j = 0; j < map_size.y; j++) {
-            for (int k = 0; k < map_size.x; k++) {
-                global_median_map[i][j][k] = 50;
-            }
-        }
-    }
+    
 }
 
 BuilderMap::~BuilderMap(){
     if (is_save_map){
         cout << "Save map" << endl;
-        save_map("map", global_map);
+        save_map("map1", global_map);
     }
 }
 
@@ -294,7 +338,7 @@ void BuilderMap::cameraRangeCallback(const sensor_msgs::PointCloud2 msg){
 }
 
 void BuilderMap::send_probability_map(){
-    if(pointCloud.empty()){return;}
+    if(pointCloud.empty())return;
 
     // вычисляем углы
     // roll (x-axis rotation)
@@ -339,62 +383,69 @@ void BuilderMap::send_probability_map(){
     cout << 3 << endl;
     // перебираем полученную карту
     // вычисляя его глобальную позицию
-    geometry_msgs::Point point;
+    geometry_msgs::Point point, temp;
     for (int i = 0; i < local_map_size.z; i++) {
         for (int j = 0; j < local_map_size.y; j++) {
             for (int k = 0; k < local_map_size.x; k++){
                 // если в кубе больше X точек то
                 if (local_median_map[i][j][k] <= need_point_in_cube){continue;}
-                point.x = ((rotate_m(0,0)*(k - local_map_size.x/2 + (1/local_voxel_size)/2) + rotate_m(0,1)*(j - local_map_size.y/2 + (1/local_voxel_size)/2) + rotate_m(0,2)*(i - local_map_size.z/2 + (1/local_voxel_size)/2))   / local_voxel_size + local_pos.pose.position.x)*global_voxel_size;
-                point.y = ((rotate_m(1,0)*(k - local_map_size.x/2 + (1/local_voxel_size)/2) + rotate_m(1,1)*(j - local_map_size.y/2 + (1/local_voxel_size)/2) + rotate_m(1,2)*(i - local_map_size.z/2 + (1/local_voxel_size)/2))   / local_voxel_size + local_pos.pose.position.y)*global_voxel_size;
-                point.z = ((rotate_m(2,0)*(k - local_map_size.x/2 + (1/local_voxel_size)/2) + rotate_m(2,1)*(j - local_map_size.y/2 + (1/local_voxel_size)/2) + rotate_m(2,2)*(i - local_map_size.z/2 + (1/local_voxel_size)/2))   / local_voxel_size + local_pos.pose.position.z)*global_voxel_size;
+                point.x = ((rotate_m(0,0)*(k - local_map_size.x/2.0 + (1.0/local_voxel_size)/2) + rotate_m(0,1)*(j - local_map_size.y/2.0 + (1.0/local_voxel_size)/2) + rotate_m(0,2)*(i - local_map_size.z/2.0 + (1.0/local_voxel_size)/2))   / local_voxel_size + local_pos.pose.position.x)*global_voxel_size;
+                point.y = ((rotate_m(1,0)*(k - local_map_size.x/2.0 + (1.0/local_voxel_size)/2) + rotate_m(1,1)*(j - local_map_size.y/2.0 + (1.0/local_voxel_size)/2) + rotate_m(1,2)*(i - local_map_size.z/2.0 + (1.0/local_voxel_size)/2))   / local_voxel_size + local_pos.pose.position.y)*global_voxel_size;
+                point.z = ((rotate_m(2,0)*(k - local_map_size.x/2.0 + (1.0/local_voxel_size)/2) + rotate_m(2,1)*(j - local_map_size.y/2.0 + (1.0/local_voxel_size)/2) + rotate_m(2,2)*(i - local_map_size.z/2.0 + (1.0/local_voxel_size)/2))   / local_voxel_size + local_pos.pose.position.z)*global_voxel_size;
                 // смотрим что куб влезает в карту глобальную
                 if (abs(round(point.x)) >= map_size.x/2 or abs(round(point.y)) >= map_size.y/2 or abs(round(point.z)) >= map_size.z/2){continue;}
                 point.x += map_size.x/2;point.y += map_size.y/2;point.z += map_size.z/2;
                 // записываем данные в глобальную медианую карту
-                vector<Point> voxels;
-                Point c, ab, am;
-                Point a(local_pos.pose.position.x * global_voxel_size+map_size.x/2, local_pos.pose.position.y * global_voxel_size+map_size.y/2, local_pos.pose.position.z * global_voxel_size+map_size.z/2);
-                Point b(point.x + (1.0/global_voxel_size)/2, point.y + (1.0/global_voxel_size)/2, point.z + (1.0/global_voxel_size)/2);
-                voxels_on_vector(a, b, voxels);
-                for (int f = 0; f < voxels.size(); f++){
-                    if (int(voxels[f].x) >= map_size.x || int(voxels[f].y) >= map_size.y || int(voxels[f].z) >= map_size.z){continue;}
-                    if (!global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)])continue;
-                    Point m(voxels[f][0]+(1.0/global_voxel_size)/2, voxels[f][1]+(1.0/global_voxel_size)/2, voxels[f][2]+(1.0/global_voxel_size)/2);
-                    ab.point_to_vector(a, b);
-                    am.point_to_vector(a, m);
-                    c(ab, am);
-                    double r = c.length()/ab.length();
-                    if (!r){r = 1;}
-                    global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)] -= pow(r, -1)/10000;
-                    geometry_msgs::Point temp;
-                    temp.y = (voxels[f].y - map_size.y/2)*(1.0/global_voxel_size);
-                    temp.x = (voxels[f].x - map_size.x/2)*(1.0/global_voxel_size);
-                    temp.z = (voxels[f].z - map_size.z/2)*(1.0/global_voxel_size);
-                    if (global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)] < 20){
-                        global_map[point.z][point.y][point.x] = 0;
-                        if (find(marker_msgs.points.begin(), marker_msgs.points.end(), temp) != marker_msgs.points.end()){
-                            marker_msgs.points.erase(find(marker_msgs.points.begin(), marker_msgs.points.end(), temp));
+
+                if (is_dynamic_map){
+                    vector<Point> voxels;
+                    Point c, ab, am;
+                    Point a(local_pos.pose.position.x * global_voxel_size+map_size.x/2.0, local_pos.pose.position.y * global_voxel_size+map_size.y/2.0, local_pos.pose.position.z * global_voxel_size+map_size.z/2.0);
+                    Point b(point.x + (1.0/global_voxel_size)/2, point.y + (1.0/global_voxel_size)/2, point.z + (1.0/global_voxel_size)/2);
+                    voxels_on_vector(a, b, voxels);
+                    for (int f = 0; f < voxels.size(); f++){
+                        if (!voxels[f].in_size(Point(0, 0, 0), map_size))continue;
+                        if (!global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)])continue;
+                        if (round(point.x) == round(voxels[f].x) && round(point.y) == round(voxels[f].y) && round(point.z) == round(voxels[f].z))continue;
+                        Point m(voxels[f][0]+(1.0/global_voxel_size)/2, voxels[f][1]+(1.0/global_voxel_size)/2, voxels[f][2]+(1.0/global_voxel_size)/2);
+                        ab.point_to_vector(a, b);
+                        am.point_to_vector(a, m);
+                        c(ab, am);
+                        double r = c.length()/ab.length();
+                        if (!r)r = 1;
+                        else if (r < 0.1)r = 0.1;
+                        global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)] -= pow(r, -1)/100.0;
+                        
+                        temp.y = (voxels[f].y - map_size.y/2)*(1.0/global_voxel_size);
+                        temp.x = (voxels[f].x - map_size.x/2)*(1.0/global_voxel_size);
+                        temp.z = (voxels[f].z - map_size.z/2)*(1.0/global_voxel_size);
+                        if (global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)] < 80){
+                            global_map[point.z][point.y][point.x] = 0;
+                            if (find(marker_msgs.points.begin(), marker_msgs.points.end(), temp) != marker_msgs.points.end()){
+                                marker_msgs.points.erase(find(marker_msgs.points.begin(), marker_msgs.points.end(), temp));
+                            }
+                        }
+                        if (global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)] < 0){
+                            global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)] = 0;
                         }
                     }
-                    if (global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)] < 0){
-                        global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)] = 0;
-                    }
                 }
+
+
                 if (abs(i/local_voxel_size-range_max) >= (range_max-2) || abs(j/local_voxel_size-range_max) >= (range_max-2) || abs(k/local_voxel_size-range_max) >= (range_max-2)){continue;}
-                int x = round(point.x), y = round(point.y), z = round(point.z);
-                if (global_median_map[z][y][x] == 100){continue;}
-                global_median_map[z][y][x] += 5; 
-                point.y = (y - map_size.y/2)*(1.0/global_voxel_size);
-                point.x = (x - map_size.x/2)*(1.0/global_voxel_size);
-                point.z = (z - map_size.z/2)*(1.0/global_voxel_size);
-                if (global_median_map[z][y][x] > 80 \
-                    && find(marker_msgs.points.begin(), marker_msgs.points.end(), point) == marker_msgs.points.end()){
-                    global_map[z][y][x] = 1;
-                    marker_msgs.points.push_back(point);
+                point.x = int(point.x); point.y = int(point.y); point.z = int(point.z);
+                if (global_median_map[point.z][point.y][point.x] == 100){continue;}
+                global_median_map[point.z][point.y][point.x] += 5; 
+                temp.y = (point.y - map_size.y/2)*(1.0/global_voxel_size);
+                temp.x = (point.x - map_size.x/2)*(1.0/global_voxel_size);
+                temp.z = (point.z - map_size.z/2)*(1.0/global_voxel_size);
+                if (global_median_map[point.z][point.y][point.x] > 80 \
+                    && find(marker_msgs.points.begin(), marker_msgs.points.end(), temp) == marker_msgs.points.end()){
+                    global_map[point.z][point.y][point.x] = 1;
+                    marker_msgs.points.push_back(temp);
                 }
-                if (global_median_map[z][y][x] > 100){
-                    global_median_map[z][y][x] = 100;
+                if (global_median_map[point.z][point.y][point.x] > 100){
+                    global_median_map[point.z][point.y][point.x] = 100;
                 }
                         
             }
@@ -406,18 +457,101 @@ void BuilderMap::send_probability_map(){
 
 }
 
-void BuilderMap::voxels_on_vector(const Point & main_point, const Point & point, vector<Point> &return_points){
-    double r = sqrt(pow(main_point.x-point.x, 2) + pow(main_point.y-point.y, 2) + pow(main_point.z-point.z, 2));
-    Point p, p_last;
-    for (double i = 0; i <= r+0.3;i+=0.1){
-        p.x = round((i * (point.x-main_point.x))/r + main_point.x);
-        p.y = round((i * (point.y-main_point.y))/r + main_point.y);
-        p.z = round((i * (point.z-main_point.z))/r + main_point.z);
-        if (p == p_last)continue;
-        return_points.push_back(p);
-        p_last = p;
+void BuilderMap::voxels_on_vector(Point p, Point p2, vector<Point> &return_points)
+{
+  return_points.push_back({ p.x, p.y, p.z });
+  int dx = abs(p2.x - p.x);
+  int dy = abs(p2.y - p.y);
+  int dz = abs(p2.z - p.z);
+  int xs;
+  int ys;
+  int zs;
+  if (p2.x > p.x)
+    xs = 1;
+  else
+    xs = -1;
+  if (p2.y > p.y)
+    ys = 1;
+  else
+    ys = -1;
+  if (p2.z > p.z)
+    zs = 1;
+  else
+    zs = -1;
+ 
+  // Driving axis is X-axis"
+  if (dx >= dy && dx >= dz) {
+    int p1_ = 2 * dy - dx;
+    int p2_ = 2 * dz - dx;
+    while (int(p.x) != int(p2.x)) {
+      p.x += xs;
+      if (p1_ >= 0) {
+        p.y += ys;
+        p1_ -= 2 * dx;
+      }
+      if (p2_ >= 0) {
+        p.z += zs;
+        p2_ -= 2 * dx;
+      }
+      p1_ += 2 * dy;
+      p2_ += 2 * dz;
+      return_points.push_back({ p.x, p.y, p.z });
     }
+ 
+    // Driving axis is Y-axis"
+  }
+  else if (dy >= dx && dy >= dz) {
+    int p1_ = 2 * dx - dy;
+    int p2_ = 2 * dz - dy;
+    while (int(p.y) != int(p2.y)) {
+      p.y += ys;
+      if (p1_ >= 0) {
+        p.x += xs;
+        p1_ -= 2 * dy;
+      }
+      if (p2_ >= 0) {
+        p.z += zs;
+        p2_ -= 2 * dy;
+      }
+      p1_ += 2 * dx;
+      p2_ += 2 * dz;
+      return_points.push_back({ p.x, p.y, p.z });
+    }
+ 
+    // Driving axis is Z-axis"
+  }
+  else {
+    int p1_ = 2 * dy - dz;
+    int p2_ = 2 * dx - dz;
+    while (int(p.z) != int(p2.z)) {
+      p.z += zs;
+      if (p1_ >= 0) {
+        p.y += ys;
+        p1_ -= 2 * dz;
+      }
+      if (p2_ >= 0) {
+        p.x += xs;
+        p2_ -= 2 * dz;
+      }
+      p1_ += 2 * dy;
+      p2_ += 2 * dx;
+      return_points.push_back({ p.x, p.y, p.z });
+    }
+  }
 }
+
+// void BuilderMap::voxels_on_vector(Point main_point, Point point, vector<Point> &return_points){
+//  double r = sqrt(pow(main_point.x-point.x, 2) + pow(main_point.y-point.y, 2) + pow(main_point.z-point.z, 2));
+//    Point p, p_last;
+//    for (double i = 0; i <= r+0.3;i+=0.1){
+//        p.x = round((i * (point.x-main_point.x))/r + main_point.x);
+//        p.y = round((i * (point.y-main_point.y))/r + main_point.y);
+//        p.z = round((i * (point.z-main_point.z))/r + main_point.z);
+//        if (p == p_last)continue;
+//        return_points.push_back(p);
+//        p_last = p;
+//    }
+// }
 
 void BuilderMap::save_map(string filename, vector<vector<vector<int>>> map){
     string path = "../maps/" + filename + ".txt";
@@ -437,7 +571,7 @@ void BuilderMap::save_map(string filename, vector<vector<vector<int>>> map){
     file.close();
 }
 
-void BuilderMap::upload_map(string filename, vector<vector<vector<int>>> map, const Point &max_size){
+void BuilderMap::upload_map(string filename, vector<vector<vector<int>>>& map, const Point &max_size){
     string path = "../maps/" + filename + ".txt";
     fstream file(path);
     cout << "Uploading map " << endl;

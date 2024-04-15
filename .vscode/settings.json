@@ -36,7 +36,9 @@
         "chrono": "cpp",
         "tuple": "cpp",
         "variant": "cpp",
-        "system_error": "cpp"
+        "system_error": "cpp",
+        "ostream": "cpp",
+        "thread": "cpp"
     },
     "C_Cpp_Runner.cppStandard": "c++20"
 }

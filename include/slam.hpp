@@ -24,7 +24,7 @@ using namespace pcl;
 namespace slam{
     struct Point{
         Point(){x = 0;y = 0;z = 0;};
-        Point(int x, int y, int z) : x(x), y(y), z(z){};
+        Point(double x, double y, double z) : x(x), y(y), z(z){};
         friend bool operator==(const Point& p, const Point& p2){
             return (p2.x == p.x && p2.y == p.y && p2.z == p.z);
         }
@@ -42,7 +42,7 @@ namespace slam{
         return *this;
     }
         bool operator!=(const Point& p) const {return !(*this == p);}
-        int& operator[](int i) {
+        double& operator[](int i) {
             if (i == 0) {return x;}
             else if (i == 1) {return y;}
             else{return z;} 
@@ -63,15 +63,18 @@ namespace slam{
                     (*this)[i]= b[i] - a[i];
                 return *this;
             }
-        int operator*(Point obj){
-            int res=0;
+        double operator*(Point obj){
+            double res=0;
             for(int i=0; i < 3; i++) res+=(*this)[i]*obj[i];
             return res;}
 
         double length(){
             return sqrt(pow(x,2) + pow(y,2)+pow(z,2));
         }
-        int x, y, z;
+        bool in_size(Point min_size, Point max_size){
+            return x >= min_size.x && x < max_size.x && y >= min_size.y && y < max_size.y && z >= min_size.z && z < max_size.z;
+        }
+        double x, y, z;
     };
 
 
@@ -89,21 +92,22 @@ namespace slam{
 
     class BuilderMap{
         const static Point                                  local_map_size;
-        const static int                                    global_voxel_size, local_voxel_size, \
+        const static int                                    local_voxel_size, \
                                                             width, height, range_max, need_point_in_cube;
-        const static bool                                   is_point, is_save_map, is_upload_map;
+        const static bool                                   is_point, is_save_map, is_upload_map, is_dynamic_map;
         const static double                                 fov;
         ros::NodeHandle                                     n;
         ros::Subscriber                                     range_sub;
         ros::Subscriber                                     local_pos_sub;
         ros::Publisher                                      map_pub;
-        ros::Publisher                                      marker_pub;
         visualization_msgs::Marker                          marker_msgs;
         geometry_msgs::Quaternion                           q;
         pcl::PointCloud<pcl::PointXYZ>                      pointCloud;
         vector<vector<vector<unsigned short int>>>          local_median_map;
         vector<vector<vector<double>>>                      global_median_map;
     protected:
+        const static int                                    global_voxel_size;
+        ros::Publisher                                      marker_pub;
         const static Point                                  map_size;
         vector<vector<vector<int>>>                         global_map;
         geometry_msgs::PoseStamped                          local_pos;
@@ -116,7 +120,7 @@ namespace slam{
         void local_posCallback(const geometry_msgs::PoseStamped::ConstPtr& msg);
         void send_probability_map();
         bool check_in(double x, double y, double z, double max);
-        void voxels_on_vector(const Point & main_point, const Point & point, vector<Point> &return_points);
+        void voxels_on_vector(Point p, Point p2, vector<Point> &return_points);
         template <class T>
         vector<vector<vector<T>>> create_map(const Point size);
         void save_map(string filename, vector<vector<vector<int>>> map);
@@ -128,12 +132,14 @@ namespace slam{
 
     class SLAM : public BuilderMap{
             const static int                    range_max, initial_number_of_particles, add_number_of_particles;
-            const static Point                  saved_map_size;
+            const static Point                  saved_map_size, size_part_of_map;
             NodeHandle                          n;
             Publisher                           vizualisation_pub;
             vector<Particle>                    particle_weights;
             vector<vector<vector<int>>>         saved_map;
-            vector<int>                         part_of_saved_map, part_of_global_map, particle_pose;
+            vector<int>                         part_of_saved_map, part_of_global_map;
+            vector<Point>                       free_pose_for_particle, particle_pose;
+            visualization_msgs::Marker          marker;
             BuilderMap                          builder_map;
             double                              normalization_of_weight(int index);
             void                                normalization_of_weights();
@@ -148,7 +154,6 @@ namespace slam{
             void                        resampling_wheel();
             void                        initialization_particles_weight();
             void                        recalculation_of_weights();
-            void                        rosInit();
             void                        update();
     };
 };
