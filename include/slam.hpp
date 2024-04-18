@@ -115,17 +115,15 @@ namespace slam{
         BuilderMap(){};
         BuilderMap(ros::NodeHandle n);
         ~BuilderMap();
-        void rosNodeInit();
-        void cameraRangeCallback(const sensor_msgs::PointCloud2 msg);
-        void local_posCallback(const geometry_msgs::PoseStamped::ConstPtr& msg);
-        void send_probability_map();
-        bool check_in(double x, double y, double z, double max);
-        void voxels_on_vector(Point p, Point p2, vector<Point> &return_points);
+        void                                    rosNodeInit();
+        void                                    cameraRangeCallback(const sensor_msgs::PointCloud2 msg);
+        void                                    local_posCallback(const geometry_msgs::PoseStamped::ConstPtr& msg);
+        void                                    send_probability_map();
+        void                                    voxels_on_vector(Point p, Point p2, vector<Point> &return_points);
         template <class T>
-        vector<vector<vector<T>>> create_map(const Point size);
-        void save_map(string filename, vector<vector<vector<int>>> map);
-        void upload_map(string filename, vector<vector<vector<int>>>& map, const Point & size);
-        void show_map(vector<vector<vector<int>>> map);
+        vector<vector<vector<T>>>               create_map(const Point size);
+        void                                    save_map(string filename, vector<vector<vector<int>>> map);
+        void                                    upload_map(string filename, vector<vector<vector<int>>>& map, const Point & size);
     };
 
 
@@ -141,19 +139,18 @@ namespace slam{
             vector<Point>                       free_pose_for_particle, particle_pose;
             visualization_msgs::Marker          marker;
             BuilderMap                          builder_map;
-            double                              normalization_of_weight(int index);
             void                                normalization_of_weights();
             double                              calculate_correlation_coefficient(vector<int> particle_map, vector<int> part_of_global_map);
             void                                get_part_of_map(const geometry_msgs::PoseStamped& position_in_global_map, const Point& position_in_saved_map, vector<int>& result_global_map, vector<int>& result_saved_map);
 
         public:
             SLAM(NodeHandle &node_handle);
-            void                        show_particle();
-            void                        initialization_weights();
-            void                        add_few_particles(const int number_of_particles);
-            void                        resampling_wheel();
-            void                        initialization_particles_weight();
-            void                        recalculation_of_weights();
-            void                        update();
+            void                                show_particle();
+            void                                initialization_weights();
+            void                                add_few_particles(const int number_of_particles);
+            void                                resampling_wheel();
+            void                                initialization_particles_weight();
+            void                                recalculation_of_weights();
+            void                                update();
     };
 };
