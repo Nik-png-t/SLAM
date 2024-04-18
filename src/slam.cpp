@@ -45,6 +45,7 @@ SLAM::SLAM(ros::NodeHandle &node_handle) : BuilderMap(node_handle){
     }
 
     marker.action = visualization_msgs::Marker::ADD;
+    marker.id = 2;
     marker.header.frame_id = "map";
     marker.pose.orientation.w = 0;
     marker.pose.orientation.x = 0;
@@ -59,19 +60,6 @@ SLAM::SLAM(ros::NodeHandle &node_handle) : BuilderMap(node_handle){
     marker.color.g = 1.0;
     
     marker.type = visualization_msgs::Marker::CUBE_LIST;
-    //marker.lifetime = ros::Duration(1);
-    
-    // saved_map = {{{0, 0, 0, 0, 0, 0, 0, 0, 0},
-    //               {1, 0, 0, 0, 0, 0, 1, 0, 0},
-    //               {1, 1, 1, 0, 0, 0, 1, 1, 1},
-    //               {1, 1, 1, 0, 0, 0, 1, 1, 1},
-    //               {1, 0, 0, 0, 0, 0, 0, 0, 1},
-    //               {0, 0, 0, 0, 0, 0, 0, 0, 0}}};
-    // global_map = {{{0, 0, 0, 0},
-    //                {1, 0, 0, 0},
-    //                {1, 1, 1, 1}}};
-    
-
     add_few_particles(initial_number_of_particles);
     initialization_weights();
 }
@@ -80,57 +68,28 @@ SLAM::SLAM(ros::NodeHandle &node_handle) : BuilderMap(node_handle){
 void SLAM::update(){
     send_probability_map();
     add_few_particles(add_number_of_particles);
-    cout << 6 << endl;
-    //
     recalculation_of_weights();
     normalization_of_weights();
-    cout  << 7 << endl;
-    //
     resampling_wheel();
     normalization_of_weights();
     show_particle();
-    cout << 8 << endl;
-    cout << "updated" << endl;
 }
 
 void SLAM::show_particle(){
     marker.points.clear();
-    //static int max_index = 0;
     geometry_msgs::Point msg;
-    //if (max_index < particle_weights.size()){
-    //    max_index = particle_weights.size();
-    //}
-    //for (int i = 1; i < max_index+1; i++){
-    //    marker.id = i;
-    //    marker.pose.position.x = -100;
-    //    marker.pose.position.y = -100;
-    //    marker.pose.position.z = -100;
-        //marker_pub.publish(marker);
-    //}
-    marker.id = 2;
-    double max_weight = 0;
     for (int i = 0; i < particle_weights.size(); i++){
         if (particle_weights[i].weight > 0.1){
-            if (max_weight < particle_weights[i].weight || !max_weight){
-                max_weight = particle_weights[i].weight;
-            }
-            //marker.scale.x = particle_weights[i].weight + 0.1;
-            //marker.scale.y = particle_weights[i].weight + 0.1;
-            //marker.scale.z = particle_weights[i].weight + 0.1;
             msg.x = (particle_weights[i].position.x - saved_map_size.x/2)/global_voxel_size;
             msg.y = (particle_weights[i].position.y - saved_map_size.y/2)/global_voxel_size;
             msg.z = (particle_weights[i].position.z - saved_map_size.z/2)/global_voxel_size;
-        marker.points.push_back(msg);
-        
+            marker.points.push_back(msg);
         }
     }
-    cout << "Max weight is " << max_weight << endl;
     marker_pub.publish(marker);
 }
 
 void SLAM::get_part_of_map(const geometry_msgs::PoseStamped& position_in_global_map, const Point& position_in_saved_map, vector<int>& result_global_map, vector<int>& result_saved_map){
-    // range max 3 клетки
-    //saved_map + shift == global_map
     result_global_map.clear();
     result_saved_map.clear();
     Point p_saved, p;
@@ -146,7 +105,6 @@ void SLAM::get_part_of_map(const geometry_msgs::PoseStamped& position_in_global_
             p.x = round(position_in_global_map.pose.position.x*global_voxel_size + map_size.x/2 - size_part_of_map.x/2);
             
             for (int k = 0; k < size_part_of_map.x; k++){
-                
                 if (p_saved.in_size(Point(0, 0, 0), saved_map_size) && p.in_size(Point(0, 0, 0), map_size) && \
                         global_map[p.z][p.y][p.x] != -1 && saved_map[p_saved.z][p_saved.y][p_saved.x] != -1){
                     result_global_map.push_back(global_map[p.z][p.y][p.x]);
@@ -158,28 +116,6 @@ void SLAM::get_part_of_map(const geometry_msgs::PoseStamped& position_in_global_
         }
         p_saved.z++;p.z++;
     }
-
-
-    // cout << " :: Global map :: " << endl;
-    // for (int i = 0; i < map_size.z; i++){
-    //     for (int j = 0; j < map_size.y; j++){
-    //         for (int k = 0; k < map_size.x; k++){
-    //             if (global_map[i][j][k] == 1){
-    //                 cout << "Pos: x = " << k << ", y = " << j << ", z = " << i << "." << endl;
-    //             }
-    //         }
-    //     }
-    // }
-    // cout << " :: Saved map :: " << endl;
-    // for (int i = 0; i < saved_map_size.z; i++){
-    //     for (int j = 0; j < saved_map_size.y; j++){
-    //         for (int k = 0; k < saved_map_size.x; k++){
-    //             if (saved_map[i][j][k] == 1){
-    //                 cout << "Pos: x = " << k << ", y = " << j << ", z = " << i << "." << endl;
-    //             }
-    //         }
-    //     }
-    // }
 }
 
 double SLAM::calculate_correlation_coefficient(vector<int> particle_map, vector<int> part_of_global_map){
@@ -211,16 +147,13 @@ void SLAM::initialization_weights(){
 
 void SLAM::add_few_particles(const int number_of_particles){
     Point p;
-
-    
     for (int i = 0; i < number_of_particles; i++){
         int a = rand()%free_pose_for_particle.size();
-        p.x = free_pose_for_particle[a].x; // 
+        p.x = free_pose_for_particle[a].x;
         p.y = free_pose_for_particle[a].y;
         p.z = free_pose_for_particle[a].z;
 
         if (find(particle_pose.begin(), particle_pose.end(), p) != particle_pose.end())continue;
-
         get_part_of_map(local_pos, p, part_of_global_map, part_of_saved_map);
         double c = abs(calculate_correlation_coefficient(part_of_global_map, part_of_saved_map));
         if (c == c){
@@ -232,7 +165,6 @@ void SLAM::add_few_particles(const int number_of_particles){
 
 void SLAM::recalculation_of_weights(){
     for (int i = 0; i < particle_weights.size(); i++){
-        
         get_part_of_map(local_pos, particle_weights[i].position, part_of_global_map, part_of_saved_map);
         double c = abs(calculate_correlation_coefficient(part_of_global_map, part_of_saved_map));
         if (c==c){
@@ -334,10 +266,8 @@ BuilderMap::BuilderMap(ros::NodeHandle node): n(node){
     marker_msgs.pose.orientation.z = 0;
     marker_msgs.color.a = 1.0f;
     marker_msgs.color.b = 1.0;
-    
     marker_msgs.type = visualization_msgs::Marker::CUBE_LIST;
     marker_msgs.id = 0;
-        
     marker_msgs.scale.x = 1.0/global_voxel_size;
     marker_msgs.scale.y = 1.0/global_voxel_size;
     marker_msgs.scale.z = 1.0/global_voxel_size;
@@ -395,7 +325,6 @@ void BuilderMap::send_probability_map(){
                     -sin(roll),                 cos(roll)*sin(yaw),                                     cos(roll)*cos(yaw);
 
     // обнуляем карту точек
-    cout << 1 << endl;
     for (int i = 0; i < local_map_size.z; i++){
         for (int j = 0; j < local_map_size.y; j++) {
             for (int k = 0; k < local_map_size.x; k++) {
@@ -403,7 +332,6 @@ void BuilderMap::send_probability_map(){
             }
         }
     }
-    cout << 2 << endl;
     // записываем каждую точку в её куб
     for (long int i = 0; i < width*height; i++){
         // отсеиваем точки по расстоянию до них (убираем дальние точки
@@ -412,7 +340,6 @@ void BuilderMap::send_probability_map(){
             local_median_map[(int)((-pointCloud[i].y+range_max)*local_voxel_size)][(int)((-pointCloud[i].x+range_max)*local_voxel_size)][(int)((pointCloud[i].z+range_max)*local_voxel_size)] += 1;
         }
     }
-    cout << 3 << endl;
     // перебираем полученную карту
     // вычисляя его глобальную позицию
     geometry_msgs::Point point, temp;
@@ -427,13 +354,15 @@ void BuilderMap::send_probability_map(){
                 // смотрим что куб влезает в карту глобальную
                 if (abs(round(point.x)) >= map_size.x/2 or abs(round(point.y)) >= map_size.y/2 or abs(round(point.z)) >= map_size.z/2){continue;}
                 point.x += map_size.x/2;point.y += map_size.y/2;point.z += map_size.z/2;
-                // записываем данные в глобальную медианую карту
-
+                
+                
                 if (is_dynamic_map){
+                    // строим динамически обновляемую карту
                     vector<Point> voxels;
                     Point c, ab, am;
                     Point a(local_pos.pose.position.x * global_voxel_size+map_size.x/2.0, local_pos.pose.position.y * global_voxel_size+map_size.y/2.0, local_pos.pose.position.z * global_voxel_size+map_size.z/2.0);
                     Point b(point.x + (1.0/global_voxel_size)/2, point.y + (1.0/global_voxel_size)/2, point.z + (1.0/global_voxel_size)/2);
+                    // выбираем все точки лежащие на луче от аппарата до вокселя с препятствием
                     voxels_on_vector(a, b, voxels);
                     for (int f = 0; f < voxels.size(); f++){
                         if (!voxels[f].in_size(Point(0, 0, 0), map_size))continue;
@@ -443,9 +372,11 @@ void BuilderMap::send_probability_map(){
                         ab.point_to_vector(a, b);
                         am.point_to_vector(a, m);
                         c(ab, am);
+                        // находим расстояние от вокселя до перпендикулярной точки на луче
                         double r = c.length()/ab.length();
                         if (!r)r = 1;
                         else if (r < 0.1)r = 0.1;
+                        // убавляем эное количество процентов
                         global_median_map[int(voxels[f].z)][int(voxels[f].y)][int(voxels[f].x)] -= pow(r, -1)/100.0;
                         
                         temp.y = (voxels[f].y - map_size.y/2)*(1.0/global_voxel_size);
@@ -463,10 +394,12 @@ void BuilderMap::send_probability_map(){
                     }
                 }
 
-
+                // записываем данные в глобальную медианую карту
+                // удаляем задние точки
                 if (abs(i/local_voxel_size-range_max) >= (range_max-2) || abs(j/local_voxel_size-range_max) >= (range_max-2) || abs(k/local_voxel_size-range_max) >= (range_max-2)){continue;}
                 point.x = round(point.x); point.y = round(point.y); point.z  = round(point.z);
                 if (global_median_map[point.z][point.y][point.x] == 100){continue;}
+                // добавляем 5 процентов к вокселю
                 global_median_map[point.z][point.y][point.x] += 5; 
                 temp.y = (point.y - map_size.y/2)*(1.0/global_voxel_size);
                 temp.x = (point.x - map_size.x/2)*(1.0/global_voxel_size);
@@ -483,10 +416,7 @@ void BuilderMap::send_probability_map(){
             }
         }
     }
-    cout << 5 << endl;
     marker_pub.publish(marker_msgs);
-    // сохраняем карт
-
 }
 
 void BuilderMap::voxels_on_vector(Point p, Point p2, vector<Point> &return_points)
@@ -572,19 +502,6 @@ void BuilderMap::voxels_on_vector(Point p, Point p2, vector<Point> &return_point
   }
 }
 
-// void BuilderMap::voxels_on_vector(Point main_point, Point point, vector<Point> &return_points){
-//  double r = sqrt(pow(main_point.x-point.x, 2) + pow(main_point.y-point.y, 2) + pow(main_point.z-point.z, 2));
-//    Point p, p_last;
-//    for (double i = 0; i <= r+0.3;i+=0.1){
-//        p.x = round((i * (point.x-main_point.x))/r + main_point.x);
-//        p.y = round((i * (point.y-main_point.y))/r + main_point.y);
-//        p.z = round((i * (point.z-main_point.z))/r + main_point.z);
-//        if (p == p_last)continue;
-//        return_points.push_back(p);
-//        p_last = p;
-//    }
-// }
-
 void BuilderMap::save_map(string filename, vector<vector<vector<int>>> map){
     string path = "../maps/" + filename + ".txt";
     ofstream file(path);
@@ -607,11 +524,8 @@ void BuilderMap::upload_map(string filename, vector<vector<vector<int>>>& map, c
     string path = "../maps/" + filename + ".txt";
     fstream file(path);
     cout << "Uploading map " << endl;
-    Point shift, size;
+    Point size;
     file >> size.x >> size.y >> size.z;
-    shift.x = int((max_size.x-size.x)/2);
-    shift.y = int((max_size.y-size.y)/2);
-    shift.z = int((max_size.z-size.z)/2);
     if (!(size < max_size)){
         cout << "Uploading map size > our map size!";
         size = max_size;
